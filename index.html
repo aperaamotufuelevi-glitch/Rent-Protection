@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="version" content="2.0.1">
+<meta name="version" content="2.1.0">
 <title>Rent Payment Protection & Monthly Financial Reminder System</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel2:#273449;--line:#334155;--text:#e2e8f0;--muted:#94a3b8;--blue:#3b82f6;--green:#22c55e;--yellow:#eab308;--red:#ef4444;--purple:#a855f7;--gray:#64748b}
@@ -1452,6 +1452,7 @@ W("player",{title:"How to use the video player",desc:"Every button of the tutori
  {at:"#tvReplay",say:"Replay starts the tutorial again from the beginning."},
  {at:"#tvPos",say:"Step 1 of 15 shows which step you are on."},
  {at:"#tvCC",say:"Captions shows or hides the words at the bottom. Keyboard: C."},
+ {at:"#tvHL",say:"Severe Hearing Loss, green On, turns on a loud, human-sounding voice that reads every step, a little slower, with bigger captions. The same button then turns red and says Off. Keyboard: H. Turn the device volume up too."},
  {at:"#tvTr",say:"Transcript shows every step in writing. Tap a step to jump to it. Keyboard: T."},
  {at:"#tvFull",say:"Full screen fills the whole screen. Keyboard: F."},
  {at:"#tvClose2",say:"The ✕ at the end closes the tutorial. Keyboard: Escape. Your data is always put back exactly as it was."}]});
@@ -1475,13 +1476,19 @@ function openStep(kind){ // the real buttons are tapped, so the real forms open
 
 /* ---------- player ---------- */
 const RM=matchMedia("(prefers-reduced-motion: reduce)").matches;
-const PL={t:null,i:0,playing:false,run:0,speed:1,vol:0.9,muted:true,cc:true,tr:false};
-try{ const p=JSON.parse(localStorage.getItem("rentProtection.tvPlayer")||"{}"); ["cc"].forEach(k=>{ if(p[k]!=null) PL[k]=p[k]; }); }catch(e){}
-function plSave(){ try{ localStorage.setItem("rentProtection.tvPlayer",JSON.stringify({speed:PL.speed,vol:PL.vol,muted:PL.muted,cc:PL.cc})); }catch(e){} }
+const PL={t:null,i:0,playing:false,run:0,speed:1,vol:1,muted:true,cc:true,tr:false,hl:false};
+try{ const p=JSON.parse(localStorage.getItem("rentProtection.tvPlayer")||"{}"); ["cc","hl"].forEach(k=>{ if(p[k]!=null) PL[k]=p[k]; }); }catch(e){}
+if(PL.hl){ PL.muted=false; PL.vol=1; }
+function plSave(){ try{ localStorage.setItem("rentProtection.tvPlayer",JSON.stringify({cc:PL.cc,hl:PL.hl})); }catch(e){} }
 function el(sel){ if(!sel) return null; if(sel.indexOf("||")>0){ for(const x of sel.split("||")){ const r=el(x.trim()); if(r) return r; } return null; } try{ const e=document.querySelector(sel); return e&&e.offsetParent!==null||e&&e.getClientRects().length?e:null; }catch(e){ return null; } }
 function sleep(ms,run){ return new Promise(r=>{ const end=Date.now()+ms; (function t(){ if(run!==PL.run||Date.now()>=end) return r(); setTimeout(t,Math.min(100,end-Date.now())); })(); }); }
 function speechOk(){ return "speechSynthesis" in window; }
-function say(text,run){ return new Promise(r=>{ if(PL.muted||!speechOk()||!text) return r(); try{ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(text.replace(/[\u{1F300}-\u{1FAFF}☀-➿️]/gu,"").replace(/\(([A-Z]{2,5}) —/g,"($1,")); u.rate=Math.max(.5,Math.min(2,PL.speed)); u.volume=PL.vol; u.lang="en-US"; const lim=setTimeout(()=>r(),(text.length*90)/Math.max(.5,PL.speed)+3000); u.onend=u.onerror=()=>{clearTimeout(lim);r();}; speechSynthesis.speak(u); const chk=setInterval(()=>{ if(run!==PL.run){ clearInterval(chk); r(); } },150); u.addEventListener("end",()=>clearInterval(chk)); }catch(e){ r(); } }); }
+let VOICE=null;
+function pickVoice(){ if(!speechOk()) return null; const vs=speechSynthesis.getVoices().filter(v=>/^en(-|_|$)/i.test(v.lang)); if(!vs.length) return null;
+  const rank=[/natural/i,/neural/i,/online/i,/^Google US English/i,/^Google UK English Female/i,/Samantha|Ava|Allison|Susan|Zoe|Joelle|Evan|Nathan|Aaron/i,/^Google/i,/en-US/i];
+  for(const r of rank){ const v=vs.find(x=>r.test(x.name)||r.test(x.lang)&&r.source==="en-US"); if(v) return v; } return vs[0]; }
+if(speechOk()){ VOICE=pickVoice(); try{ speechSynthesis.addEventListener("voiceschanged",()=>{ VOICE=pickVoice(); }); }catch(e){} }
+function say(text,run){ return new Promise(r=>{ if(PL.muted||!speechOk()||!text) return r(); try{ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(text.replace(/[\u{1F300}-\u{1FAFF}☀-➿️]/gu,"").replace(/\(([A-Z]{2,5}) —/g,"($1,")); u.rate=Math.max(.5,Math.min(2,PL.speed*(PL.hl?0.9:1))); u.volume=1; u.pitch=1; u.lang="en-US"; if(!VOICE) VOICE=pickVoice(); if(VOICE) u.voice=VOICE; const lim=setTimeout(()=>r(),(text.length*90)/Math.max(.5,PL.speed)+3000); u.onend=u.onerror=()=>{clearTimeout(lim);r();}; speechSynthesis.speak(u); const chk=setInterval(()=>{ if(run!==PL.run){ clearInterval(chk); r(); } },150); u.addEventListener("end",()=>clearInterval(chk)); }catch(e){ r(); } }); }
 function stepText(s){ return s.say||(s.go?"Open the "+TAB[s.go]+" tab.":s.open?"Open the "+OPEN[s.open]+".":""); }
 function scrollToEl(e){ if(!e) return; const ph=($("tvPlayer")||{}).offsetHeight||200, room=innerHeight-ph;
   const modal=e.closest(".modal.open"), sc=modal||document.scrollingElement; const r=e.getBoundingClientRect();
@@ -1512,7 +1519,10 @@ async function doStep(s,anim,run){
 }
 function caption(t){ $("tvCap").textContent=t; $("tvCap").style.display=PL.cc&&t?"block":"none"; $("tvLive").textContent=t; }
 function steps(){ return PL.t.steps; }
-function ui(){ if(!PL.t) return; const n=steps().length; $("tvSeek").max=n-1; $("tvSeek").value=PL.i; $("tvSeek").setAttribute("aria-valuetext","Step "+(PL.i+1)+" of "+n);
+function ui(){ if(!PL.t) return; const n=steps().length;
+  const h=$("tvHL"); if(h){ h.textContent=PL.hl?"🦻 Severe Hearing Loss — Off":"🦻 Severe Hearing Loss — On"; h.classList.toggle("on",PL.hl); h.setAttribute("aria-pressed",String(PL.hl));
+    h.setAttribute("aria-label",PL.hl?"Severe Hearing Loss help is on: loud voice and big captions. Press to turn it off.":"Turn on Severe Hearing Loss help: loud human-sounding voice and big captions."); }
+  $("tvPlayer").classList.toggle("hl",PL.hl); $("tvSeek").max=n-1; $("tvSeek").value=PL.i; $("tvSeek").setAttribute("aria-valuetext","Step "+(PL.i+1)+" of "+n);
   $("tvPos").textContent="Step "+(PL.i+1)+" of "+n; $("tvPlay").textContent=PL.playing?"⏸ Pause":(PL.done?"▶ Play again":"▶ Play"); $("tvPlay").setAttribute("aria-label",PL.playing?"Pause":"Play");
   $("tvMute").textContent=PL.muted?"🔇 Sound off":"🔊 Sound on"; $("tvMute").setAttribute("aria-pressed",String(!PL.muted)); $("tvCC").setAttribute("aria-pressed",String(PL.cc)); $("tvCC").textContent=PL.cc?"CC on":"CC off";
   $("tvTr").setAttribute("aria-pressed",String(PL.tr)); $("tvTrBox").style.display=PL.tr?"block":"none";
@@ -1546,7 +1556,7 @@ function buildPlayer(){ if($("tvPlayer")) return;
    '<button type="button" class="tvb tvmain" id="tvPlay">▶ Play</button><button type="button" class="tvb" id="tvNext" aria-label="Forward one step">⏩ Forward</button>'+
    '<label class="tvsl"><span>Speed</span><select id="tvSpeed" aria-label="Playback speed">'+[0.5,0.75,1,1.25,1.5,2].map(v=>'<option value="'+v+'">'+v+'×</option>').join("")+'</select></label>'+
    '<button type="button" class="tvb" id="tvMute" aria-pressed="true"></button><label class="tvsl"><span>Volume</span><input type="range" id="tvVol" min="0" max="1" step="0.1" aria-label="Volume"></label>'+
-   '<button type="button" class="tvb" id="tvCC" aria-pressed="true" title="Captions">CC on</button><button type="button" class="tvb" id="tvTr" aria-pressed="false">📝 Transcript</button><button type="button" class="tvb" id="tvFull" aria-label="Full screen">⛶ Full screen</button><button type="button" class="tvb tvx" id="tvClose2" aria-label="Close the tutorial">✕</button></div>'+
+   '<button type="button" class="tvb" id="tvCC" aria-pressed="true" title="Captions">CC on</button><button type="button" class="tvb" id="tvTr" aria-pressed="false">📝 Transcript</button><button type="button" class="tvb" id="tvFull" aria-label="Full screen">⛶ Full screen</button><button type="button" class="tvb tvhl" id="tvHL"></button><button type="button" class="tvb tvx" id="tvClose2" aria-label="Close the tutorial">✕</button></div>'+
    '<div id="tvTrBox" class="tvtr" style="display:none"></div>';
   document.body.appendChild(d);
   const cur=document.createElement("div"); cur.id="tvCur"; cur.setAttribute("aria-hidden","true"); cur.innerHTML='<svg width="34" height="40" viewBox="0 0 34 40"><path d="M3 2 L3 32 L11 25 L16 37 L22 34 L17 23 L28 23 Z" fill="#fff" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/></svg>'; document.body.appendChild(cur);
@@ -1561,6 +1571,8 @@ function buildPlayer(){ if($("tvPlayer")) return;
   $("tvTr").onclick=()=>{ PL.tr=!PL.tr; ui(); };
   $("tvFull").onclick=()=>{ try{ document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(); }catch(e){} };
   $("tvClose").onclick=()=>closePlayer(false); $("tvClose2").onclick=()=>closePlayer(false);
+  $("tvHL").onclick=()=>{ PL.hl=!PL.hl; PL.muted=!PL.hl; PL.vol=1; if(!PL.hl) try{speechSynthesis.cancel();}catch(e){} plSave(); ui();
+    if(PL.hl&&speechOk()){ const run=PL.run; if(!PL.playing) say(stepText(steps()[PL.i]),run); } };
   if(!speechOk()){ $("tvMute").disabled=true; $("tvMute").title="Spoken narration is not available in this browser — the captions show every word."; }
 }
 document.addEventListener("keydown",e=>{
@@ -1572,7 +1584,7 @@ document.addEventListener("keydown",e=>{
   if(k===" "&&!(tg&&tg.tagName==="BUTTON")||k==="k"){ e.preventDefault(); $("tvPlay").click(); }
   else if(k==="arrowleft"&&!(tg&&tg.id==="tvSeek")){ e.preventDefault(); $("tvPrev").click(); }
   else if(k==="arrowright"&&!(tg&&tg.id==="tvSeek")){ e.preventDefault(); $("tvNext").click(); }
-  else if(k==="m") $("tvMute").click(); else if(k==="c") $("tvCC").click(); else if(k==="t") $("tvTr").click(); else if(k==="f") $("tvFull").click();
+  else if(k==="m"||k==="h") $("tvHL").click(); else if(k==="c") $("tvCC").click(); else if(k==="t") $("tvTr").click(); else if(k==="f") $("tvFull").click();
 },true);
 addEventListener("resize",()=>{ if(PL.t&&!PL.playing){ const s=steps()[PL.i]; const e=el(s&&s.at); if(e) ring(e); } });
 document.addEventListener("scroll",()=>{ if(PL.t){ const s=steps()[PL.i]; const e=el(s&&s.at); if(e) ring(e); } },true);
@@ -1585,7 +1597,7 @@ let libQ="",libC="";
 function len(t){ const s=t.steps.reduce((a,x)=>a+Math.max(2.2,stepText(x).length*0.058)+1,0); return s<60?"about "+Math.round(s/5)*5+" seconds":"about "+Math.round(s/60)+" minute"+(Math.round(s/60)>1?"s":""); }
 function buildLib(){ if($("tvLib")) return; const d=document.createElement("div"); d.id="tvLib"; d.className="tvlib"; d.setAttribute("role","dialog"); d.setAttribute("aria-modal","true"); d.setAttribute("aria-labelledby","tvLibH");
   d.innerHTML='<div class="tvlibbox"><div class="tvhead"><h2 id="tvLibH">🎬 Video Tutorial Library</h2><button type="button" class="tvb" id="tvLibX" aria-label="Close the library">✕ Close</button></div>'+
-   '<p class="tvdesc">Every tutorial plays on the real screen with a pointer, a highlight and captions. Nothing you see in a tutorial is saved. Tap 📝 Read to get the written steps instead.</p>'+
+   '<p class="tvdesc">Every tutorial plays on the real screen with a pointer, a highlight and captions. For a loud voice reading every step, press the green 🦻 Severe Hearing Loss — On button in the player. Nothing you see in a tutorial is saved. Tap 📝 Read to get the written steps instead.</p>'+
    '<label for="tvLibQ">Search tutorials</label><input id="tvLibQ" type="search" placeholder="For example: money order, balance, reminder" autocomplete="off">'+
    '<div class="tvchips" role="group" aria-label="Tutorial categories" id="tvLibC"></div><div id="tvLibInfo" class="tvdesc" aria-live="polite"></div><div id="tvLibL"></div>'+
    '<details class="tvcov"><summary>✅ Coverage checklist — does every box and button have a tutorial?</summary><div id="tvCov"></div></details></div>';
@@ -1734,6 +1746,10 @@ html.hc a{color:#fde047}html.hc .muted,html.hc .fhelp{color:#f1f5f9!important}
 #tvPlayer .tvb{padding:6px 12px!important;min-height:40px!important;font-size:15px!important}
 #tvPlayer .tvmain{min-width:96px}#tvPlayer .tvpos{font-size:15px;margin-right:4px}
 #tvPlayer .tvx{margin-left:auto;padding:6px 14px!important}
+#tvPlayer .tvhl{background:#15803d!important;border-color:#4ade80!important;color:#fff!important}
+#tvPlayer .tvhl.on{background:#b91c1c!important;border-color:#fca5a5!important;color:#fff!important}
+#tvPlayer.hl .tvcap{font-size:26px!important;line-height:1.3;padding:8px 14px!important;border-color:#fff}
+@media (max-width:700px){#tvPlayer.hl .tvcap{font-size:22px!important}}
 #tvPlayer .tvtr{max-height:24vh}
 html.tv-on body{padding-bottom:35vh!important}html.tv-on .modal{padding-bottom:40vh!important}
 @media (max-width:700px){#tvPlayer .tvb{padding:6px 9px!important;font-size:14px!important}#tvPlayer .tvx{margin-left:0}}
