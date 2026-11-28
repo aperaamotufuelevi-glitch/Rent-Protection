@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="version" content="2.1.0">
+<meta name="version" content="2.2.0">
 <title>Rent Payment Protection & Monthly Financial Reminder System</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel2:#273449;--line:#334155;--text:#e2e8f0;--muted:#94a3b8;--blue:#3b82f6;--green:#22c55e;--yellow:#eab308;--red:#ef4444;--purple:#a855f7;--gray:#64748b}
@@ -1488,7 +1488,27 @@ function pickVoice(){ if(!speechOk()) return null; const vs=speechSynthesis.getV
   const rank=[/natural/i,/neural/i,/online/i,/^Google US English/i,/^Google UK English Female/i,/Samantha|Ava|Allison|Susan|Zoe|Joelle|Evan|Nathan|Aaron/i,/^Google/i,/en-US/i];
   for(const r of rank){ const v=vs.find(x=>r.test(x.name)||r.test(x.lang)&&r.source==="en-US"); if(v) return v; } return vs[0]; }
 if(speechOk()){ VOICE=pickVoice(); try{ speechSynthesis.addEventListener("voiceschanged",()=>{ VOICE=pickVoice(); }); }catch(e){} }
-function say(text,run){ return new Promise(r=>{ if(PL.muted||!speechOk()||!text) return r(); try{ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(text.replace(/[\u{1F300}-\u{1FAFF}☀-➿️]/gu,"").replace(/\(([A-Z]{2,5}) —/g,"($1,")); u.rate=Math.max(.5,Math.min(2,PL.speed*(PL.hl?0.9:1))); u.volume=1; u.pitch=1; u.lang="en-US"; if(!VOICE) VOICE=pickVoice(); if(VOICE) u.voice=VOICE; const lim=setTimeout(()=>r(),(text.length*90)/Math.max(.5,PL.speed)+3000); u.onend=u.onerror=()=>{clearTimeout(lim);r();}; speechSynthesis.speak(u); const chk=setInterval(()=>{ if(run!==PL.run){ clearInterval(chk); r(); } },150); u.addEventListener("end",()=>clearInterval(chk)); }catch(e){ r(); } }); }
+function sayBrowser(text,run){ return new Promise(r=>{ if(PL.muted||!speechOk()||!text) return r(); try{ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(text.replace(/[\u{1F300}-\u{1FAFF}☀-➿️]/gu,"").replace(/\(([A-Z]{2,5}) —/g,"($1,")); u.rate=Math.max(.5,Math.min(2,PL.speed*(PL.hl?0.9:1))); u.volume=1; u.pitch=1; u.lang="en-US"; if(!VOICE) VOICE=pickVoice(); if(VOICE) u.voice=VOICE; const lim=setTimeout(()=>r(),(text.length*90)/Math.max(.5,PL.speed)+3000); u.onend=u.onerror=()=>{clearTimeout(lim);r();}; speechSynthesis.speak(u); const chk=setInterval(()=>{ if(run!==PL.run){ clearInterval(chk); r(); } },150); u.addEventListener("end",()=>clearInterval(chk)); }catch(e){ r(); } }); }
+/* 2.2.0: 🗣️ human voice (Deepgram Aura, made by the owner's server once per sentence, then kept), made LOUD:
+   compressor + extra gain, so it plays louder than normal speech. Falls back to the device voice if the server can't be reached. */
+const VOICE_URL="https://my-cloud-server.aperaamo-tufue-levi.workers.dev/voice/say?t=";
+const VC=new Map(); let AC=null, SRC=null;
+function cleanSpeech(t){ return String(t||"").replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu,"").replace(/\(([A-Z]{2,5}) —/g,"($1,").replace(/\s+/g," ").trim(); }
+function audioCtx(){ try{ if(!AC){ const C=window.AudioContext||window.webkitAudioContext; if(!C) return null; AC=new C(); const comp=AC.createDynamicsCompressor(); comp.threshold.value=-28; comp.knee.value=12; comp.ratio.value=10; comp.attack.value=0.003; comp.release.value=0.2;
+    const g=AC.createGain(); g.gain.value=2.4; comp.connect(g); g.connect(AC.destination); AC._in=comp; } if(AC.state==="suspended") AC.resume(); return AC; }catch(e){ return null; } }
+function getVoice(text){ const t=cleanSpeech(text); if(!t) return Promise.reject(new Error("empty")); if(VC.has(t)) return VC.get(t);
+  const p=new Promise((res,rej)=>{ const to=setTimeout(()=>rej(new Error("slow")),9000);
+    fetch(VOICE_URL+encodeURIComponent(t),{mode:"cors"}).then(r=>{ if(!r.ok) throw new Error("http "+r.status); return r.arrayBuffer(); })
+      .then(b=>{ const ac=audioCtx(); if(!ac) throw new Error("no audio"); return new Promise((ok,no)=>ac.decodeAudioData(b,ok,no)); })
+      .then(buf=>{ clearTimeout(to); res(buf); },e=>{ clearTimeout(to); rej(e); }); });
+  p.catch(()=>VC.delete(t)); VC.set(t,p); return p; }
+function prefetch(i){ if(!PL.t||PL.muted) return; const s=steps()[i]; if(s) getVoice(stepText(s)).catch(()=>{}); }
+function stopVoice(){ try{ if(SRC){ SRC.onended=null; SRC.stop(); } }catch(e){} SRC=null; try{ speechSynthesis.cancel(); }catch(e){} }
+function say(text,run){ return new Promise(r=>{ if(PL.muted||!text) return r(); stopVoice();
+  getVoice(text).then(buf=>{ if(run!==PL.run||PL.muted) return r(); const ac=audioCtx(); const src=ac.createBufferSource(); src.buffer=buf; src.playbackRate.value=Math.max(.75,Math.min(1.5,PL.speed));
+      src.connect(ac._in); SRC=src; src.onended=()=>{ if(SRC===src) SRC=null; r(); }; src.start();
+      const chk=setInterval(()=>{ if(run!==PL.run||PL.muted){ clearInterval(chk); if(SRC===src) stopVoice(); r(); } if(!SRC||SRC!==src) clearInterval(chk); },150); },
+    ()=>{ if(run!==PL.run) return r(); sayBrowser(text,run).then(r); }); }); }
 function stepText(s){ return s.say||(s.go?"Open the "+TAB[s.go]+" tab.":s.open?"Open the "+OPEN[s.open]+".":""); }
 function scrollToEl(e){ if(!e) return; const ph=($("tvPlayer")||{}).offsetHeight||200, room=innerHeight-ph;
   const modal=e.closest(".modal.open"), sc=modal||document.scrollingElement; const r=e.getBoundingClientRect();
@@ -1530,11 +1550,12 @@ function ui(){ if(!PL.t) return; const n=steps().length;
   const nb=$("tvTrBox").querySelector("button.now"); if(nb&&PL.tr) nb.scrollIntoView({block:"nearest"}); }
 async function runFrom(){ const run=++PL.run; PL.playing=true; PL.done=false; ui();
   while(PL.t&&PL.i<steps().length){ const s=steps()[PL.i]; const t=stepText(s); caption(t); ui();
+    const voice=say(t,run); prefetch(PL.i+1); prefetch(PL.i+2);
     await doStep(s,true,run); if(run!==PL.run||!PL.t) return;
-    const min=Math.max(2200,t.length*58)/PL.speed; await Promise.all([sleep(min,run),say(t,run)]); if(run!==PL.run) return;
+    const min=Math.max(1800,t.length*50)/PL.speed; await Promise.all([sleep(min,run),voice]); if(run!==PL.run) return;
     if(!PL.t) return; if(PL.i>=steps().length-1) break; PL.i++; }
   PL.playing=false; PL.done=true; caption("End of the tutorial. Press Play again to watch it again, or Close."); ui(); }
-function pause(){ PL.run++; PL.playing=false; try{ speechSynthesis.cancel(); }catch(e){} ui(); }
+function pause(){ PL.run++; PL.playing=false; stopVoice(); ui(); }
 async function seek(n,thenPlay){ if(!PL.t) return; pause(); const run=PL.run; n=Math.max(0,Math.min(steps().length-1,n)); sbReset(); ring(null);
   for(let i=0;i<n;i++){ if(!PL.t||run!==PL.run) return; const s=steps()[i]; if(s.go||s.open||s.fn||s.do) await doStep(s,false,run); }
   if(!PL.t||run!==PL.run) return; PL.i=n; PL.done=false; const s=steps()[n]; caption(stepText(s));
@@ -1545,7 +1566,7 @@ function openTut(id,written){
   PL.t=t; PL.i=0; PL.done=false; sbStart(); buildPlayer(); $("tvTitle").textContent="🎬 "+t.title; $("tvDesc").textContent=cap1(t.desc)+" · "+t.cat;
   $("tvTrBox").innerHTML='<h3>Written steps</h3><ol>'+t.steps.map((s,i)=>'<li><button type="button" data-i="'+i+'">'+esc(stepText(s))+'</button></li>').join("")+'</ol>';
   $("tvTrBox").querySelectorAll("button").forEach(b=>b.onclick=()=>seek(Number(b.dataset.i),PL.playing));
-  if(written){ PL.tr=true; } seek(0,false); $("tvPlayer").style.display="block"; setTimeout(()=>$("tvPlay").focus(),50); }
+  if(written){ PL.tr=true; } if(!PL.muted){ prefetch(0); prefetch(1); } seek(0,false); $("tvPlayer").style.display="block"; setTimeout(()=>$("tvPlay").focus(),50); }
 function closePlayer(silent){ pause(); ring(null); $("tvCur").style.display="none"; if($("tvPlayer")) $("tvPlayer").style.display="none"; try{ if(document.fullscreenElement) document.exitFullscreen(); }catch(e){} sbStop(); PL.t=null; if(!silent){ const f=PL.from; if(f&&document.contains(f)) f.focus(); } }
 function buildPlayer(){ if($("tvPlayer")) return;
   const d=document.createElement("div"); d.id="tvPlayer"; d.setAttribute("role","region"); d.setAttribute("aria-label","Video tutorial player");
@@ -1561,7 +1582,7 @@ function buildPlayer(){ if($("tvPlayer")) return;
   document.body.appendChild(d);
   const cur=document.createElement("div"); cur.id="tvCur"; cur.setAttribute("aria-hidden","true"); cur.innerHTML='<svg width="34" height="40" viewBox="0 0 34 40"><path d="M3 2 L3 32 L11 25 L16 37 L22 34 L17 23 L28 23 Z" fill="#fff" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/></svg>'; document.body.appendChild(cur);
   const rg=document.createElement("div"); rg.id="tvRing"; rg.setAttribute("aria-hidden","true"); document.body.appendChild(rg);
-  $("tvPlay").onclick=()=>{ if(PL.playing) pause(); else if(PL.done) seek(0,true); else runFrom(); };
+  $("tvPlay").onclick=()=>{ if(!PL.muted) audioCtx(); if(PL.playing) pause(); else if(PL.done) seek(0,true); else runFrom(); };
   $("tvReplay").onclick=()=>seek(0,true); $("tvPrev").onclick=()=>seek(PL.i-1,PL.playing); $("tvNext").onclick=()=>seek(PL.i+1,PL.playing);
   $("tvSeek").oninput=()=>seek(Number($("tvSeek").value),false);
   $("tvSpeed").value=String(PL.speed); $("tvSpeed").onchange=()=>{ PL.speed=Number($("tvSpeed").value); plSave(); };
@@ -1571,8 +1592,8 @@ function buildPlayer(){ if($("tvPlayer")) return;
   $("tvTr").onclick=()=>{ PL.tr=!PL.tr; ui(); };
   $("tvFull").onclick=()=>{ try{ document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(); }catch(e){} };
   $("tvClose").onclick=()=>closePlayer(false); $("tvClose2").onclick=()=>closePlayer(false);
-  $("tvHL").onclick=()=>{ PL.hl=!PL.hl; PL.muted=!PL.hl; PL.vol=1; if(!PL.hl) try{speechSynthesis.cancel();}catch(e){} plSave(); ui();
-    if(PL.hl&&speechOk()){ const run=PL.run; if(!PL.playing) say(stepText(steps()[PL.i]),run); } };
+  $("tvHL").onclick=()=>{ PL.hl=!PL.hl; PL.muted=!PL.hl; PL.vol=1; if(!PL.hl) stopVoice(); else audioCtx(); plSave(); ui();
+    if(PL.hl){ prefetch(PL.i); prefetch(PL.i+1); const run=PL.run; if(!PL.playing) say(stepText(steps()[PL.i]),run); } };
   if(!speechOk()){ $("tvMute").disabled=true; $("tvMute").title="Spoken narration is not available in this browser — the captions show every word."; }
 }
 document.addEventListener("keydown",e=>{
