@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="version" content="2.0.0">
+<meta name="version" content="2.0.1">
 <title>Rent Payment Protection & Monthly Financial Reminder System</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel2:#273449;--line:#334155;--text:#e2e8f0;--muted:#94a3b8;--blue:#3b82f6;--green:#22c55e;--yellow:#eab308;--red:#ef4444;--purple:#a855f7;--gray:#64748b}
@@ -1450,13 +1450,11 @@ W("player",{title:"How to use the video player",desc:"Every button of the tutori
  {at:"#tvPrev",say:"Back goes to the step before. Keyboard: left arrow."},
  {at:"#tvNext",say:"Forward skips to the next step. Keyboard: right arrow."},
  {at:"#tvReplay",say:"Replay starts the tutorial again from the beginning."},
- {at:"#tvSeek",say:"The progress bar shows where you are. Drag it, or use the arrow keys on it."},
- {at:"#tvSpeed",say:"Speed makes it slower or faster."},
- {at:"#tvMute",say:"Sound turns the spoken narration on or off. Keyboard: M. The slider next to it is the volume."},
+ {at:"#tvPos",say:"Step 1 of 15 shows which step you are on."},
  {at:"#tvCC",say:"Captions shows or hides the words at the bottom. Keyboard: C."},
  {at:"#tvTr",say:"Transcript shows every step in writing. Tap a step to jump to it. Keyboard: T."},
  {at:"#tvFull",say:"Full screen fills the whole screen. Keyboard: F."},
- {at:"#tvClose",say:"Close ends the tutorial. Keyboard: Escape. Your data is always put back exactly as it was."}]});
+ {at:"#tvClose2",say:"The ✕ at the end closes the tutorial. Keyboard: Escape. Your data is always put back exactly as it was."}]});
 
 /* ---------- sandbox: a tutorial never changes real data ---------- */
 const SB={on:false};
@@ -1477,8 +1475,8 @@ function openStep(kind){ // the real buttons are tapped, so the real forms open
 
 /* ---------- player ---------- */
 const RM=matchMedia("(prefers-reduced-motion: reduce)").matches;
-const PL={t:null,i:0,playing:false,run:0,speed:1,vol:0.9,muted:false,cc:true,tr:false};
-try{ const p=JSON.parse(localStorage.getItem("rentProtection.tvPlayer")||"{}"); ["speed","vol","muted","cc"].forEach(k=>{ if(p[k]!=null) PL[k]=p[k]; }); }catch(e){}
+const PL={t:null,i:0,playing:false,run:0,speed:1,vol:0.9,muted:true,cc:true,tr:false};
+try{ const p=JSON.parse(localStorage.getItem("rentProtection.tvPlayer")||"{}"); ["cc"].forEach(k=>{ if(p[k]!=null) PL[k]=p[k]; }); }catch(e){}
 function plSave(){ try{ localStorage.setItem("rentProtection.tvPlayer",JSON.stringify({speed:PL.speed,vol:PL.vol,muted:PL.muted,cc:PL.cc})); }catch(e){} }
 function el(sel){ if(!sel) return null; if(sel.indexOf("||")>0){ for(const x of sel.split("||")){ const r=el(x.trim()); if(r) return r; } return null; } try{ const e=document.querySelector(sel); return e&&e.offsetParent!==null||e&&e.getClientRects().length?e:null; }catch(e){ return null; } }
 function sleep(ms,run){ return new Promise(r=>{ const end=Date.now()+ms; (function t(){ if(run!==PL.run||Date.now()>=end) return r(); setTimeout(t,Math.min(100,end-Date.now())); })(); }); }
@@ -1543,12 +1541,12 @@ function buildPlayer(){ if($("tvPlayer")) return;
   const d=document.createElement("div"); d.id="tvPlayer"; d.setAttribute("role","region"); d.setAttribute("aria-label","Video tutorial player");
   d.innerHTML='<div class="tvhead"><div><div id="tvTitle" class="tvtitle"></div><div id="tvDesc" class="tvdesc"></div></div><button type="button" id="tvClose" class="tvb" aria-label="Close the tutorial">✕ Close</button></div>'+
    '<div id="tvCap" class="tvcap" aria-hidden="true"></div><div id="tvLive" class="tv-sr" aria-live="polite"></div>'+
-   '<div class="tvprog"><span id="tvPos" class="tvpos"></span><input type="range" id="tvSeek" min="0" max="0" value="0" aria-label="Tutorial progress"></div>'+
-   '<div class="tvctl"><button type="button" class="tvb" id="tvReplay" aria-label="Replay from the beginning">⏮ Replay</button><button type="button" class="tvb" id="tvPrev" aria-label="Back one step">⏪ Back</button>'+
+   '<div class="tvprog"><input type="range" id="tvSeek" min="0" max="0" value="0" aria-label="Tutorial progress"></div>'+
+   '<div class="tvctl"><span id="tvPos" class="tvpos"></span><button type="button" class="tvb" id="tvReplay" aria-label="Replay from the beginning">⏮ Replay</button><button type="button" class="tvb" id="tvPrev" aria-label="Back one step">⏪ Back</button>'+
    '<button type="button" class="tvb tvmain" id="tvPlay">▶ Play</button><button type="button" class="tvb" id="tvNext" aria-label="Forward one step">⏩ Forward</button>'+
    '<label class="tvsl"><span>Speed</span><select id="tvSpeed" aria-label="Playback speed">'+[0.5,0.75,1,1.25,1.5,2].map(v=>'<option value="'+v+'">'+v+'×</option>').join("")+'</select></label>'+
    '<button type="button" class="tvb" id="tvMute" aria-pressed="true"></button><label class="tvsl"><span>Volume</span><input type="range" id="tvVol" min="0" max="1" step="0.1" aria-label="Volume"></label>'+
-   '<button type="button" class="tvb" id="tvCC" aria-pressed="true" title="Captions">CC on</button><button type="button" class="tvb" id="tvTr" aria-pressed="false">📝 Transcript</button><button type="button" class="tvb" id="tvFull" aria-label="Full screen">⛶ Full screen</button></div>'+
+   '<button type="button" class="tvb" id="tvCC" aria-pressed="true" title="Captions">CC on</button><button type="button" class="tvb" id="tvTr" aria-pressed="false">📝 Transcript</button><button type="button" class="tvb" id="tvFull" aria-label="Full screen">⛶ Full screen</button><button type="button" class="tvb tvx" id="tvClose2" aria-label="Close the tutorial">✕</button></div>'+
    '<div id="tvTrBox" class="tvtr" style="display:none"></div>';
   document.body.appendChild(d);
   const cur=document.createElement("div"); cur.id="tvCur"; cur.setAttribute("aria-hidden","true"); cur.innerHTML='<svg width="34" height="40" viewBox="0 0 34 40"><path d="M3 2 L3 32 L11 25 L16 37 L22 34 L17 23 L28 23 Z" fill="#fff" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/></svg>'; document.body.appendChild(cur);
@@ -1562,7 +1560,7 @@ function buildPlayer(){ if($("tvPlayer")) return;
   $("tvCC").onclick=()=>{ PL.cc=!PL.cc; plSave(); caption($("tvLive").textContent); ui(); };
   $("tvTr").onclick=()=>{ PL.tr=!PL.tr; ui(); };
   $("tvFull").onclick=()=>{ try{ document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(); }catch(e){} };
-  $("tvClose").onclick=()=>closePlayer(false);
+  $("tvClose").onclick=()=>closePlayer(false); $("tvClose2").onclick=()=>closePlayer(false);
   if(!speechOk()){ $("tvMute").disabled=true; $("tvMute").title="Spoken narration is not available in this browser — the captions show every word."; }
 }
 document.addEventListener("keydown",e=>{
@@ -1587,7 +1585,7 @@ let libQ="",libC="";
 function len(t){ const s=t.steps.reduce((a,x)=>a+Math.max(2.2,stepText(x).length*0.058)+1,0); return s<60?"about "+Math.round(s/5)*5+" seconds":"about "+Math.round(s/60)+" minute"+(Math.round(s/60)>1?"s":""); }
 function buildLib(){ if($("tvLib")) return; const d=document.createElement("div"); d.id="tvLib"; d.className="tvlib"; d.setAttribute("role","dialog"); d.setAttribute("aria-modal","true"); d.setAttribute("aria-labelledby","tvLibH");
   d.innerHTML='<div class="tvlibbox"><div class="tvhead"><h2 id="tvLibH">🎬 Video Tutorial Library</h2><button type="button" class="tvb" id="tvLibX" aria-label="Close the library">✕ Close</button></div>'+
-   '<p class="tvdesc">Every tutorial plays on the real screen with a pointer, captions and spoken narration you can turn off. Nothing you see in a tutorial is saved. Tap 📝 Read to get the written steps instead.</p>'+
+   '<p class="tvdesc">Every tutorial plays on the real screen with a pointer, a highlight and captions. Nothing you see in a tutorial is saved. Tap 📝 Read to get the written steps instead.</p>'+
    '<label for="tvLibQ">Search tutorials</label><input id="tvLibQ" type="search" placeholder="For example: money order, balance, reminder" autocomplete="off">'+
    '<div class="tvchips" role="group" aria-label="Tutorial categories" id="tvLibC"></div><div id="tvLibInfo" class="tvdesc" aria-live="polite"></div><div id="tvLibL"></div>'+
    '<details class="tvcov"><summary>✅ Coverage checklist — does every box and button have a tutorial?</summary><div id="tvCov"></div></details></div>';
@@ -1728,6 +1726,17 @@ html.hc a{color:#fde047}html.hc .muted,html.hc .fhelp{color:#f1f5f9!important}
   .tvcap{font-size:18px;padding:8px 10px;margin:6px 0}.tvb{padding:8px 10px;font-size:15px;min-height:44px}.tvctl{gap:6px}
   #tvPrev{order:1}#tvPlay{order:2;min-width:0}#tvNext{order:3}#tvReplay{order:4}.tvctl>*{order:5}
   html.tv-on body{padding-bottom:50vh}}
+/* 2.0.1: compact player — one row: Step x of y, Replay, Back, Play, Forward, CC, Transcript, Full screen, ✕ */
+#tvPlayer{padding:6px 10px calc(6px + env(safe-area-inset-bottom))!important;max-height:40vh}
+#tvPlayer .tvhead,#tvPlayer .tvprog,#tvPlayer .tvsl,#tvMute{display:none!important}
+#tvPlayer .tvcap{font-size:17px!important;padding:6px 10px!important;margin:0 0 6px!important;border-width:2px}
+#tvPlayer .tvctl{margin:0;gap:6px;flex-wrap:wrap}
+#tvPlayer .tvb{padding:6px 12px!important;min-height:40px!important;font-size:15px!important}
+#tvPlayer .tvmain{min-width:96px}#tvPlayer .tvpos{font-size:15px;margin-right:4px}
+#tvPlayer .tvx{margin-left:auto;padding:6px 14px!important}
+#tvPlayer .tvtr{max-height:24vh}
+html.tv-on body{padding-bottom:35vh!important}html.tv-on .modal{padding-bottom:40vh!important}
+@media (max-width:700px){#tvPlayer .tvb{padding:6px 9px!important;font-size:14px!important}#tvPlayer .tvx{margin-left:0}}
 @media (prefers-reduced-motion: reduce){#tvCur{transition:none!important}#tvCur.tv-press::after{animation:none}}
 @media print{#tvPlayer,#tvCur,#tvRing,.tvlib,.tvbtn,.tvopen,.tvsec{display:none!important}}
 `; document.head.appendChild(css);
