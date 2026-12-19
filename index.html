@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="version" content="2.2.0">
+<meta name="version" content="2.3.0">
 <title>Rent Payment Protection & Monthly Financial Reminder System</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel2:#273449;--line:#334155;--text:#e2e8f0;--muted:#94a3b8;--blue:#3b82f6;--green:#22c55e;--yellow:#eab308;--red:#ef4444;--purple:#a855f7;--gray:#64748b}
@@ -1785,6 +1785,87 @@ window.RP_TUTORIALS={list:T,open:openTut,library:openLib};
 })();
 
 /* ===== 2.0.0 block ends ===== */
+
+/* ===== 2.3.0 block starts ===== */
+/* ====================================================================================================
+   2.3.0 (added Dec 18, 2026, owner approved): 🔗 AUTO-SYNC TO "PLAN AND ORGANIZER" — one separate block; nothing above is rewritten.
+   - Always on (no switch). Every few seconds this block writes ONE shared record, rent_planner_link_v1, with the next
+     13 months of: the 3 rent reminders, the money order send date, the rent due date (the 1st) and subscription bills.
+     Plan and Organizer shows them on its Calendar and Do List. Rent items get Reminder Calls; subscription bills never do.
+   - Payments are still only marked here. When the owner ticks a rent or bill item in Plan and Organizer, it asks him
+     first and writes his answer to rent_planner_link_ack_v1; this block then records it exactly like the Record Payment
+     form would (a payment "submitted" goes Pending; Completed needs a receipt / confirmation number, as always).
+   - While a video tutorial plays (save() paused), this block writes and records nothing.
+   ==================================================================================================== */
+(function(){
+const LINK="rent_planner_link_v1", ACK="rent_planner_link_ack_v1", SAVE0=save;
+const busy=()=>save!==SAVE0;               // a tutorial has paused saving
+const rd=k=>{ try{ return JSON.parse(localStorage.getItem(k)||"null"); }catch(e){ return null; } };
+const cents=n=>n==null?null:Math.round(Number(n)*100)/100;
+function build(){
+  const out=[], t=today(), from=iso(addDays(t,-31)), start=addMonths(curMk(),-1);
+  for(let i=0;i<14;i++){ const k=addMonths(start,i); if(k<S.trackStart) continue;
+    const st=statusOf(k), a=amountDue(k), rent=rentFor(k), due=a.due==null?rent:a.due, paidDone=st.code==="completed";
+    const sentDone=paidDone||!!(S.payments[k]&&S.payments[k].submitted)||!!a.covered;
+    /* the rent due date (the 1st) */
+    out.push({id:"rp_"+k+"_due",kind:"rent",ev:true,month:k,date:iso(dueDate(k)),time:"",
+      title:"🏠 "+monthName(k)+" rent due — "+(a.covered?"$0.00 (covered by "+crShort()+")":"you must pay "+money(due)),
+      text:"Rent to "+(S.landlord||"SHA")+" for "+monthName(k)+". Status: "+st.label+".",amount:cents(due),done:paidDone});
+    /* the money order send date (when payments take days to arrive) */
+    if(travel()&&!a.covered){ const si=sendInfo(k);
+      out.push({id:"rp_"+k+"_send",kind:"rent",ev:true,month:k,date:iso(si.date),time:S.t2||"09:00",
+        title:"🏠 Send "+money(due)+" for "+monthName(k)+" rent ("+(S.method||"payment")+")",
+        text:"It takes about "+travel()+" days to reach SHA and must arrive by "+fmtDate(dueDate(k))+".",amount:cents(due),done:sentDone}); }
+    /* the 3 rent reminders */
+    reminders(k).forEach(r=>{ out.push({id:"rp_"+k+"_r"+r.n,kind:"rent",step:r.n,month:k,date:iso(r.date),time:r.time||"",
+      title:"🏠 "+r.title,text:r.text,amount:cents(due),covered:!!a.covered,calls:true,
+      done:r.n===3?paidDone:sentDone}); });
+    /* subscription bills: shown, never called */
+    subsIn(k).forEach(sb=>{ if(sb.cycle==="free"||!dayKnown(sb)) return; const bs=billStatus(sb,k), amt=subAmt(sb), bd=subBillDate(sb,k);
+      out.push({id:"rp_"+k+"_"+sb.id+"_bill",kind:"bill",ev:true,sub:sb.id,month:k,date:iso(bd),time:"",
+        title:"💳 "+sb.name+" bill — "+(amt==null?"amount not set":money(amt)),text:(sb.auto==="Yes"?"Charges automatically":"Pay by hand")+(sb.method?" on "+sb.method:"")+". Status: "+bs.label+".",amount:cents(amt),done:bs.code==="completed",calls:false});
+      subReminders(k).filter(r=>r.sub===sb.id).forEach(r=>{ out.push({id:"rp_"+k+"_"+sb.id+"_"+r.n,kind:"bill",step:r.n,sub:sb.id,month:k,date:iso(r.date),time:r.time||"",
+        title:"💳 "+r.title,text:r.text,amount:cents(amt),done:bs.code==="completed",calls:false}); });
+    });
+  }
+  return out.filter(x=>x.date>=from).sort((a,b)=>(a.date+a.time)<(b.date+b.time)?-1:1);
+}
+let last="";
+function publish(){
+  if(busy()) return;
+  let items; try{ items=build(); }catch(e){ return; }
+  const body=JSON.stringify(items)+"|"+S.name+"|"+S.landlord;
+  if(body===last&&rd(LINK)) return; last=body;
+  const o={connected:true,from:"Rent Protection",version:"2.3.0",updatedAt:new Date().toISOString(),name:S.name||"",landlord:S.landlord||"",methods:METHODS,method:S.method||METHODS[0],items};
+  try{ localStorage.setItem(LINK,JSON.stringify(o)); }catch(e){}
+}
+/* answers the owner gave in Plan and Organizer */
+function intake(){
+  if(busy()) return;
+  const a=rd(ACK); if(!a||!Array.isArray(a.pay)||!a.pay.length) return;
+  S.rpApplied=S.rpApplied||{}; let n=0;
+  a.pay.forEach(p=>{
+    if(!p||!p.rid||S.rpApplied[p.rid]) return;
+    if(p.kind==="bill"){ const sb=S.subs.find(x=>x.id===p.sub); if(!sb||!p.month){ S.rpApplied[p.rid]=1; return; }
+      const key=sb.id+"|"+p.month, old=S.subPays[key];
+      if(!(old&&old.verified)) S.subPays[key]={amt:Number(p.amt)||0,date:p.date||iso(today()),conf:String(p.conf||"").trim(),verified:!!p.verified};
+    } else if(p.month&&Number(p.amt)>0&&p.date){
+      const old=S.payments[p.month]||{}, ver=!!p.verified&&!!String(p.conf||"").trim()&&!!p.verDate;
+      if(!old.verified) S.payments[p.month]={amt:Number(p.amt),date:p.date,method:p.method||S.method,submitted:true,conf:String(p.conf||old.conf||"").trim(),
+        verified:ver,verDate:ver?p.verDate:"",notes:(old.notes?old.notes+" ":"")+"(Recorded from Plan and Organizer)",updated:new Date().toISOString()};
+    }
+    S.rpApplied[p.rid]=new Date().toISOString(); n++;
+  });
+  if(n){ save(); try{ renderAll(); }catch(e){} toast(n===1?"Payment recorded from Plan and Organizer":n+" payments recorded from Plan and Organizer"); last=""; publish(); }
+}
+function tick(){ intake(); publish(); }
+window.addEventListener("storage",e=>{ if(e.key===ACK) tick(); else if(e.key===KEY) setTimeout(publish,300); });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden) tick(); });
+setInterval(tick,4000);
+setTimeout(tick,500);
+window.RP_PLANNER_LINK={build,publish,intake};
+})();
+/* ===== 2.3.0 block ends ===== */
 })();
 </script>
 </body>
