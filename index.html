@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="version" content="2.4.0">
+<meta name="version" content="2.5.0">
 <title>Rent Payment Protection & Monthly Financial Reminder System</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel2:#273449;--line:#334155;--text:#e2e8f0;--muted:#94a3b8;--blue:#3b82f6;--green:#22c55e;--yellow:#eab308;--red:#ef4444;--purple:#a855f7;--gray:#64748b}
@@ -1903,6 +1903,83 @@ const ra=renderAll; renderAll=function(){ const r=ra.apply(this,arguments); appl
 apply(); document.addEventListener("DOMContentLoaded",apply);
 })();
 /* ===== 2.4.0 block ends ===== */
+
+/* ===== 2.5.0 block starts ===== */
+/* 2.5.0: SECURITY DEPOSIT — one separate block; nothing above is rewritten.
+   Always shown: Dashboard card, Payment History card, Settings amount/date, a payment form (add, edit, delete) and a part of the printed rent statement.
+   The deposit charge comes from the SHA Ledger ("Tenant Security Deposit") unless it is typed in Settings. Deposit
+   payments are kept apart from rent and never change the SHA Ledger balance or any month's rent.
+   Money counts as paid only after "SHA received and posted this payment" is ticked. Saved in S.deposit. */
+(function(){
+const D=()=>{ if(!S.deposit||typeof S.deposit!=="object") return {amt:"",date:"",pays:[]}; if(!Array.isArray(S.deposit.pays)) S.deposit.pays=[]; return S.deposit; };
+const own=()=>{ S.deposit=D(); return S.deposit; };
+const r2=n=>Math.round(n*100)/100;
+function info(){
+  const d=D(), led=S.ledger.filter(e=>e.desc==="Tenant Security Deposit").sort((a,b)=>a.date<b.date?-1:1);
+  const ledAmt=r2(led.reduce((t,e)=>t+Number(e.charge||0),0));
+  const amt=d.amt!==""&&d.amt!=null?Number(d.amt):ledAmt, date=d.date||(led[0]?led[0].date:"");
+  const paid=r2(d.pays.filter(p=>p.posted).reduce((t,p)=>t+Number(p.amt||0),0)), sent=r2(d.pays.filter(p=>!p.posted).reduce((t,p)=>t+Number(p.amt||0),0));
+  const owed=r2(Math.max(0,amt-paid));
+  const st=amt>0&&owed===0?["completed","✅ Paid in full"]:sent>0?["pending","⏳ Sent — waiting for SHA"]:paid>0?["due","Partly paid"]:["due","No payment recorded yet"];
+  return {amt,date,paid,sent,owed,st,pays:d.pays.map((p,i)=>Object.assign({i},p)).sort((a,b)=>a.date<b.date?-1:1),show:amt>0||d.pays.length>0,fromLedger:(d.amt===""||d.amt==null)&&ledAmt>0};
+}
+/* ---- screen parts ---- */
+const table=$("rbTable"), card=table&&table.closest(".card");
+if(card) card.insertAdjacentHTML("afterend",'<div class="card" id="sdCard" style="margin-top:12px"><h3>🔐 Security deposit</h3><div id="sdBody"></div><div class="flex" style="margin-top:12px"><button type="button" class="btn" id="sdAdd">➕ Add Deposit Payment</button></div></div>');
+const ht=$("histTable"), hcard=ht&&ht.closest(".card");
+if(hcard) hcard.insertAdjacentHTML("afterend",'<div class="card" id="sdHist" style="margin-top:12px;overflow:auto"><h3>🔐 Security deposit</h3><table id="sdHistTable"></table></div>');
+const bal=$("sBal"), balCard=bal&&bal.closest(".card");
+if(balCard) balCard.insertAdjacentHTML("afterend",'<div class="card" id="sdSet"><h3>🔐 Security deposit</h3><label for="sDepAmt">Security deposit amount ($)</label><input id="sDepAmt" type="number" step="0.01" min="0"><div class="fhelp">Leave empty to use the Tenant Security Deposit line in your SHA Ledger. Type an amount only if it is not in the ledger.</div><label for="sDepDate">Date SHA charged it</label><input id="sDepDate" type="date"><div class="fhelp">Leave empty to use the date in your SHA Ledger. Payments are added on the Dashboard.</div></div>');
+document.querySelector("#payModal").insertAdjacentHTML("afterend",'<div class="modal" id="sdModal"><div class="box"><h2 id="sdTitle">Security deposit payment</h2>'+
+  '<label for="sdAmt">Amount paid ($)</label><input id="sdAmt" type="number" step="0.01" min="0"><div class="fhelp">Only the part of the payment that was for the deposit.</div>'+
+  '<label for="sdDate">Date paid</label><input id="sdDate" type="date"><div class="fhelp">The day the payment was made, or the date SHA shows for it.</div>'+
+  '<label for="sdMethod">Payment method</label><select id="sdMethod"></select><div class="fhelp">How this payment was made.</div>'+
+  '<label for="sdConf">Confirmation / receipt number</label><input id="sdConf"><div class="fhelp">From the SHA receipt, portal or money order stub. Optional.</div>'+
+  '<div class="check"><input type="checkbox" id="sdPosted"><span><b>I checked and SHA received and posted this payment</b><br><span class="muted">Only tick this after you see it on the SHA account. It counts as paid only when this is ticked.</span></span></div>'+
+  '<label for="sdNotes">Notes</label><textarea id="sdNotes"></textarea><div class="fhelp">Optional.</div>'+
+  '<div class="muted" id="sdErr" role="alert" style="color:var(--red);font-weight:600"></div>'+
+  '<div class="flex" style="margin-top:14px;justify-content:flex-end"><button type="button" class="btn gray" id="sdCancel">Cancel</button><button type="button" class="btn green" id="sdSave">Save</button></div></div></div>');
+let editing=-1;
+function openForm(i){ const p=i>=0?D().pays[i]:null, f=info(); editing=i;
+  $("sdTitle").textContent=p?"Edit deposit payment":"Add deposit payment"; fillSelect($("sdMethod"),METHODS,p?p.method:(S.method||METHODS[0]));
+  $("sdAmt").value=p?p.amt:(f.owed||""); $("sdDate").value=p?p.date:iso(today()); $("sdConf").value=p?p.conf||"":""; $("sdPosted").checked=!!(p&&p.posted); $("sdNotes").value=p?p.notes||"":""; $("sdErr").textContent="";
+  $("sdModal").classList.add("open"); }
+const shut=()=>$("sdModal").classList.remove("open");
+$("sdAdd").onclick=()=>openForm(-1); $("sdCancel").onclick=shut;
+$("sdSave").onclick=()=>{ const amt=Number($("sdAmt").value), date=$("sdDate").value;
+  if(!(amt>0)){ $("sdErr").textContent="Enter the amount paid."; return; } if(!date){ $("sdErr").textContent="Enter the date paid."; return; }
+  const n={amt,date,method:$("sdMethod").value,conf:$("sdConf").value.trim(),posted:$("sdPosted").checked,notes:$("sdNotes").value.trim()}, d=own();
+  if(editing>=0) d.pays[editing]=n; else d.pays.push(n); save(); shut(); renderAll(); toast("Saved"); };
+$("sdBody").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b) return;
+  if(b.dataset.sded!=null) openForm(Number(b.dataset.sded));
+  if(b.dataset.sddel!=null){ const p=D().pays[Number(b.dataset.sddel)]; if(p&&confirm("Delete this deposit payment of "+money(p.amt)+" from "+fmtIso(p.date)+"?")){ own().pays.splice(Number(b.dataset.sddel),1); save(); renderAll(); toast("Deleted"); } } });
+[["sDepAmt","amt"],["sDepDate","date"]].forEach(([id,k])=>{ if($(id)) $(id).addEventListener("change",()=>{ own()[k]=$(id).value; save(); renderAll(); toast("Saved"); }); });
+function draw(){ const f=info(), d=D(); 
+  if($("sDepAmt")&&document.activeElement!==$("sDepAmt")) $("sDepAmt").value=d.amt==null?"":d.amt; if($("sDepDate")&&document.activeElement!==$("sDepDate")) $("sDepDate").value=d.date||"";
+  if($("sdHistTable")) $("sdHistTable").innerHTML='<thead><tr><th>Date</th><th>Item</th><th>Amount</th><th>Method</th><th>Confirmation #</th><th>SHA Posted</th></tr></thead><tbody>'+
+    (f.amt>0?'<tr><td>'+(f.date?fmtIso(f.date):"—")+'</td><td>Deposit charged</td><td>'+money(f.amt)+'</td><td>—</td><td>—</td><td>—</td></tr>':"")+
+    f.pays.map(p=>'<tr><td>'+fmtIso(p.date)+'</td><td>Deposit payment</td><td>'+money(p.amt)+'</td><td>'+esc(p.method||"—")+'</td><td>'+esc(p.conf||"—")+'</td><td>'+(p.posted?"Yes":"Not confirmed")+'</td></tr>').join("")+
+    (f.show?'<tr><td></td><td><b>Still owed</b></td><td><b>'+money(f.owed)+'</b></td><td colspan="3"><span class="badge b-'+f.st[0]+'">'+f.st[1]+'</span></td></tr>':'<tr><td colspan="6" class="muted">No deposit entered yet.</td></tr>')+'</tbody>';
+  if(!f.show){ $("sdBody").innerHTML='<div class="muted">No deposit entered yet. Type the amount in Settings → Security deposit, or add the Tenant Security Deposit line in the SHA Ledger tab.</div>'; return; }
+  $("sdBody").innerHTML='<div class="row"><span>Deposit charged'+(f.date?" "+fmtIso(f.date):"")+'</span><b>'+money(f.amt)+'</b></div><div class="row"><span>Paid</span><b>'+money(f.paid)+'</b></div>'+(f.sent>0?'<div class="row"><span>Sent, not posted by SHA yet</span><b>'+money(f.sent)+'</b></div>':'')+
+    '<div class="row"><span>Still owed</span><b>'+money(f.owed)+'</b></div><div style="margin:10px 0"><span class="badge b-'+f.st[0]+'">'+f.st[1]+'</span></div>'+
+    f.pays.map(p=>'<div class="row" style="flex-wrap:wrap;gap:8px"><span>'+fmtIso(p.date)+" — <b>"+money(p.amt)+"</b> — "+esc(p.method||"")+(p.conf?" — #"+esc(p.conf):"")+(p.posted?" — posted by SHA":" — not posted yet")+(p.notes?'<br><span class="muted">'+esc(p.notes)+'</span>':"")+'</span><span class="flex"><button type="button" class="btn gray small" data-sded="'+p.i+'" aria-label="Edit deposit payment '+money(p.amt)+'">Edit</button><button type="button" class="btn red small" data-sddel="'+p.i+'" aria-label="Delete deposit payment '+money(p.amt)+'">Delete</button></span></div>').join("")+
+    '<div class="muted" style="margin-top:8px">The deposit is separate from monthly rent.</div>'; }
+/* ---- printed statement ---- */
+const bs=buildStatement; buildStatement=function(){ const h=bs.apply(this,arguments), f=info(); if(!f.show) return h;
+  const part='<h2>Security deposit</h2><table><thead><tr><th>Date</th><th>Item</th><th>Method</th><th>Confirmation #</th><th class="r">Charge</th><th class="r">Paid</th></tr></thead><tbody>'+
+    '<tr><td>'+(f.date?fmtIso(f.date):"—")+'</td><td>Security deposit charged</td><td>—</td><td>—</td><td class="r">'+money(f.amt)+'</td><td class="r">—</td></tr>'+
+    f.pays.map(p=>'<tr><td>'+fmtIso(p.date)+'</td><td>Deposit payment'+(p.posted?"":" (not posted yet)")+'</td><td>'+esc(p.method||"—")+'</td><td>'+esc(p.conf||"—")+'</td><td class="r">—</td><td class="r">'+money(p.amt)+'</td></tr>').join("")+
+    '<tr class="tot"><td colspan="4">Still owed on deposit</td><td class="r" colspan="2">'+money(f.owed)+'</td></tr></tbody></table>';
+  const at=h.lastIndexOf('<div class="ps-notes'); return at>=0?h.slice(0,at)+part+h.slice(at):h+part; };
+const R=window.RP_TUTORIALS;
+if(R) R.list.push({id:"b-sdAdd",cat:"Dashboard",kind:"Button",title:"Security deposit",desc:"shows the deposit charged, what was paid and what is still owed.",target:"sdAdd",cover:"#sdCard button,#sdModal button,#sdModal input,#sdModal select,#sdModal textarea,#sdSet input",steps:[
+  {go:"dash"},{at:"#sdCard",say:"This is the Security deposit section. It is separate from monthly rent."},
+  {at:"#sdAdd",say:"Tap Add Deposit Payment to record a payment. Tick the posted box only after SHA shows it. Use Edit or Delete to change one."}]});
+const ra=renderAll; renderAll=function(){ const r=ra.apply(this,arguments); draw(); return r; };
+draw();
+})();
+/* ===== 2.5.0 block ends ===== */
 })();
 </script>
 </body>
