@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="version" content="2.3.0">
+<meta name="version" content="2.4.0">
 <title>Rent Payment Protection & Monthly Financial Reminder System</title>
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--panel2:#273449;--line:#334155;--text:#e2e8f0;--muted:#94a3b8;--blue:#3b82f6;--green:#22c55e;--yellow:#eab308;--red:#ef4444;--purple:#a855f7;--gray:#64748b}
@@ -1866,6 +1866,43 @@ setTimeout(tick,500);
 window.RP_PLANNER_LINK={build,publish,intake};
 })();
 /* ===== 2.3.0 block ends ===== */
+
+/* ===== 2.4.0 block starts ===== */
+/* 2.4.0: VIDEO TUTORIALS ON / OFF — one separate block; nothing above is rewritten.
+   Off (the starting choice): every tutorial button, the library, the player and the old Show/Hide choice are hidden and
+   no tutorial can open. Only this switch stays, so tutorials can be turned back on. On: everything is as in 2.3.0.
+   Saved in S.tvMaster ("on" or "off"). */
+(function(){
+const isOff=()=>S.tvMaster!=="on";
+const css=document.createElement("style");
+css.textContent="html.tv-none .tvbtn,html.tv-none .tvopen,html.tv-none .tvsec,html.tv-none .tvlib,html.tv-none #tvPlayer,html.tv-none #tvCur,html.tv-none #tvRing,html.tv-none .tvpart{display:none!important}";
+document.head.appendChild(css);
+const h=document.querySelector("#set > h2");
+if(h) h.insertAdjacentHTML("afterend",'<div class="card" style="margin-bottom:12px"><h3>Video tutorials</h3><label for="sTvMaster">Video tutorials in this tool</label><select id="sTvMaster"><option value="off">Off</option><option value="on">On</option></select><div class="fhelp">Off hides everything about tutorials. On brings it all back. Saved by itself as soon as you choose.</div></div>');
+const sel=document.getElementById("sTvMaster");
+function apply(){
+  const old=document.getElementById("sTvButtons");
+  if(old) [old.previousElementSibling,old,old.nextElementSibling].forEach(e=>{ if(e) e.classList.add("tvpart"); });
+  document.documentElement.classList.toggle("tv-none",isOff());
+  if(sel) sel.value=isOff()?"off":"on";
+}
+function shut(){ // close a playing tutorial (this puts the real data back) and the library
+  const p=document.getElementById("tvPlayer"), x=document.getElementById("tvClose2"), l=document.getElementById("tvLib");
+  if(p&&x&&p.style.display==="block") x.click();
+  if(l) l.style.display="none";
+}
+if(sel) sel.addEventListener("change",()=>{ const v=sel.value; shut(); S.tvMaster=v; save(); apply(); toast("Saved"); });
+const R=window.RP_TUTORIALS;
+if(R){
+  ["open","library"].forEach(k=>{ const f=R[k]; R[k]=function(){ if(!isOff()) return f.apply(this,arguments); }; });
+  R.list.push({id:"f-sTvMaster",cat:"Settings",kind:"Box or choice",title:"Video tutorials On / Off",desc:"turns every video tutorial on or off.",target:"sTvMaster",steps:[
+    {go:"set"},{at:"#sTvMaster",say:"This choice turns every video tutorial on or off. It saves by itself."},
+    {at:"#sTvMaster",say:"Off hides everything about tutorials. To bring them back, come here and choose On."}]});
+}
+const ra=renderAll; renderAll=function(){ const r=ra.apply(this,arguments); apply(); return r; };
+apply(); document.addEventListener("DOMContentLoaded",apply);
+})();
+/* ===== 2.4.0 block ends ===== */
 })();
 </script>
 </body>
